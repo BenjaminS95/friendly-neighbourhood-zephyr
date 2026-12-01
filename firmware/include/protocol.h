@@ -1,6 +1,7 @@
 #ifndef PROTOCOL_H_
 #define PROTOCOL_H_
 
+#include <zephyr/toolchain.h>
 #include <stdint.h>
 
 /* 11-bit standard IDs, lower value = higher priority */
@@ -15,6 +16,7 @@ struct __packed heartbeat_msg {
 	uint8_t  can_state;   /* enum can_state */
 	uint8_t  led_state;
 };
+BUILD_ASSERT(sizeof(struct heartbeat_msg) == 8, "heartbeat layout");
 
 /* Command payload */
 enum cmd_op {
@@ -27,5 +29,6 @@ struct __packed cmd_msg {
 	uint8_t op;
 	uint8_t arg0;
 };
+BUILD_ASSERT(sizeof(struct cmd_msg) == 2, "command layout");
 
 #endif

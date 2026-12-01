@@ -26,7 +26,10 @@ static void set_led(bool on)
 static int send_frame(uint32_t id, const void *data, uint8_t len)
 {
 	struct can_frame f = { .id = id, .dlc = len };
-
+	
+	if (len > sizeof(f.data)) {
+		return -EINVAL;
+	}
 	memcpy(f.data, data, len);
 	int err = can_send(can_dev, &f, K_MSEC(100), NULL, NULL);
 
@@ -39,6 +42,12 @@ static int send_frame(uint32_t id, const void *data, uint8_t len)
 static void state_change_cb(const struct device *dev, enum can_state state,
 			    struct can_bus_err_cnt err_cnt, void *user_data)
 {
+	if (state == CAN_STATE_ERROR_ACTIVE) {
+		LOG_INF("CAN state: error-active");
+	} else {
+		LOG_WRN("CAN state=%d tx_err=%u rx_err=%u", state,
+			err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+	}	
 	ARG_UNUSED(dev);
 	ARG_UNUSED(user_data);
 	LOG_WRN("CAN state=%d tx_err=%u rx_err=%u", state,
@@ -134,6 +143,7 @@ int main(void)
 	LOG_INF("CAN started: %u bit/s, %s", CONFIG_APP_CAN_BITRATE,
 		IS_ENABLED(CONFIG_APP_CAN_LOOPBACK) ? "LOOPBACK" : "NORMAL");
 
+	int64_t next = k_uptime_get();
 	while (1) {
 		enum can_state st;
 		struct can_bus_err_cnt cnt;
@@ -156,6 +166,7 @@ int main(void)
 			send_frame(CAN_ID_CMD, &c, sizeof(c));
 		}
 
-		k_msleep(CONFIG_APP_HEARTBEAT_MS);
+		next += CONFIG_APP_HEARTBEAT_MS;
+		k_sleep(K_TIMEOUT_ABS_MS(next));
 	}
 }
