@@ -3,6 +3,11 @@ name: HIL (build, flash, test)
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+      - '*.jpg'
   workflow_dispatch:
 
 concurrency:

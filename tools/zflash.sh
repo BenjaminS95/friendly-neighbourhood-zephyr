@@ -23,8 +23,14 @@ restore() {
 trap restore EXIT
 
 pkill -f JLinkGDBServer 2>/dev/null || true
+for _ in $(seq 1 10); do pgrep -f JLinkGDBServer >/dev/null || break; sleep 0.5; done
 sleep 1
 
 west build -p auto -b mr_canhubk3 -d "$BUILD_DIR" "$APP" "$@"
 west flash -d "$BUILD_DIR" --runner jlink
-echo "Flashed. GDB server restarting; run tools/attach.sh to enable RTT."
+
+if [ "${RESTART_GDBSERVER:-1}" = "1" ]; then
+  echo "Flashed. GDB server restarting; run tools/attach.sh to enable RTT."
+else
+  echo "Flashed."
+fi
