@@ -1,12 +1,14 @@
 # CANHUB Telemetry: Zephyr CAN node with a remote hardware-in-the-loop lab
 
+[![HIL](https://github.com/BenjaminS95/friendly-neighbourhood-zephyr/actions/workflows/hil.yaml/badge.svg)](https://github.com/BenjaminS95/friendly-neighbourhood-zephyr/actions/workflows/hil.yaml)
+
 A Zephyr RTOS application for the NXP MR-CANHUBK3 (S32K344) that acts as a CAN node: periodic
 heartbeat, command/ACK handling, bus-state monitoring, and RTT logging. It is built, flashed and
 tested on real hardware through a Raspberry Pi bench reachable over a VPN.
 
 ![Bench](boardSetup1.jpg)
 
-# Hardware Architecture
+## Hardware Architecture
 
 ```mermaid
 flowchart LR
@@ -25,6 +27,9 @@ The Raspberry Pi acts as the remote hardware gateway between the development env
 It provides a Linux-based environment for running SEGGER J-Link debugging services and exposing the target's debugging interface over the network.
 
 **Main responsibilities:**
+- Builds and flashes the firmware (Zephyr and the J-Link tools are installed on the Pi).
+- Hosts the GitHub Actions self-hosted runner that runs the hardware-in-the-loop tests on every push.
+- Hosts the PEAK PCAN-USB adapter, exposed as the SocketCAN interface can0.
 - Hosts the SEGGER J-Link GDB Server.
 - Provides remote access to the target through the J-Link debugger.
 - Handles SWD debugging and firmware programming requests from the development host.
@@ -77,7 +82,7 @@ RTT also provides a communication channel for application logs and diagnostic me
 ### 4. PEAK-System PCAN – CAN Bus Interface and Analyzer
 The PEAK-System PCAN interface provides the connection between the development computer and the physical CAN bus.
 It allows the developer to monitor, transmit, and analyze CAN messages exchanged between the MR-CANHUBK3 and other CAN nodes.
-The PCAN hardware connects to the development computer through USB and interfaces with the physical CAN network through its CAN connector.
+The PCAN hardware connects to the Raspberry Pi through USB and appears as the SocketCAN interface can0 and interfaces with the physical CAN network through its CAN connector.
 
 **Main responsibilities:**
 - Monitors CAN bus traffic in real time.
@@ -85,7 +90,7 @@ The PCAN hardware connects to the development computer through USB and interface
 - Receives and displays CAN frames transmitted by the target.
 - Supports testing of standard CAN and, depending on the PCAN model, CAN FD communication.
 - Enables CAN protocol validation and troubleshooting.
-- Supports automated testing through PEAK-System PCAN-Basic APIs and compatible software tools.
+- Uses Python (python-can) and can-utils for automated tests.
 
 **Role in the project:**
 PCAN acts as the external CAN communication and testing interface. It allows the developer to interact with the physical CAN network independently of the J-Link debugging connection.
@@ -127,7 +132,7 @@ Build only, without flashing:
 source ~/zephyrproject/.venv/bin/activate
 source ~/zephyrproject/zephyr/zephyr-env.sh
 cd ~/zephyrproject
-west build -p always -b mr_canhubk3 /path/to/repo/firmware
+west build -p always -b mr_canhubk3 $PWD/firmware
 ```
 
 ### Log output (RTT)
@@ -137,7 +142,9 @@ nc <pi-address> 19021       # in another terminal, or from another machine over 
 ```
 The RTT server accepts one client at a time.
 
-### Bring up the CAN interface
+### CAN interface
+On the bench Pi, `can0` is configured automatically at 500 kbit/s by systemd-networkd
+(`docs/pi-setup/80-can0.network`). To bring it up manually:
 ```bash
 sudo ip link set can0 up type can bitrate 500000
 ```
@@ -160,7 +167,7 @@ cansend can0 200#0200       # toggle the LED, expect ACK 201#0200
 
 ## Tests
 ```bash
-(.venv) (base) benjamin@agreatpi:~/canhub/tools$ python3 test_node.py
+$ python3 test_node.py
 [PASS] heartbeat present
 [PASS] heartbeat period ~500 ms (got 500)
 [PASS] counter increments
@@ -178,6 +185,17 @@ cansend can0 200#0200       # toggle the LED, expect ACK 201#0200
 ## Lessons learned
 - S32K344 has no `HAS_SEGGER_RTT` in Zephyr 3.7, so RTT needs it declared in the app Kconfig.
 - The J-Link RTT server accepts one client at a time.
+- A self-hosted runner only picks up jobs whose labels all match, so the custom hil label has to be registered.
+- A runner service doesn't read your shell profile; its PATH is saved when it's configured.
+- A VPN tunnel with a low MTU can hang SSH during key exchange while small pings still work.
+
+## Continuous integration
+Every push to `main` runs on a self-hosted GitHub Actions runner on the bench Pi: it builds the
+firmware, flashes the board, runs `tools/test_node.py` against the real CAN bus, and uploads the
+`candump` trace as an artifact. Documentation-only changes skip the run.
+
+Runner prerequisites: Zephyr 3.7.0 workspace in `~/zephyrproject`, SDK 0.16.8, SEGGER J-Link
+software, `can-utils`, and the runner registered with the label `hil`.
 
 ## Roadmap
 
@@ -185,30 +203,25 @@ cansend can0 200#0200       # toggle the LED, expect ACK 201#0200
 - [x] Zephyr CAN node on MR-CANHUBK3 (S32K344): periodic heartbeat, command/ACK handling, bus-state reporting
 - [x] RTT logging over a remote J-Link (Raspberry Pi gateway reachable over a VPN)
 - [x] Hardware-in-the-loop test script (`tools/test_node.py`) running against the real CAN bus
+- [x] Hardware-in-the-loop CI on a self-hosted runner
 
 ### Planned
 
-**1. Hardware-in-the-loop CI**
-Register the Raspberry Pi as a GitHub Actions self-hosted runner. Every push to `main` builds the
-firmware, flashes the board, runs `tools/test_node.py`, and uploads the CAN trace (`candump` log)
-as a build artifact. Success criterion: a green check on the repo means the firmware passed on
-real hardware.
-
-**2. DBC database (`docs/canhub.dbc`)**
+**1. DBC database (`docs/canhub.dbc`)**
 Describe the three messages (heartbeat `0x100`, command `0x200`, ACK `0x201`) in a standard DBC file
 and decode frames with `cantools` instead of hand-written `struct.unpack`. The same file then works
 in standard tools such as SavvyCAN or Vector software, and becomes the single source of truth for the protocol.
 
-**3. Bus statistics**
+**2. Bus statistics**
 Report TX/RX frame counts, error counters, bus-off recoveries and bus load in a new periodic message,
 for example on ID `0x110` (proposed). The test script checks that the counters behave sensibly.
 
-**4. Stress and fault tests**
+**3. Stress and fault tests**
 Flood the bus from the Pi and verify that no commands are lost and ACK latency stays bounded.
 Force a bus-off condition (for example by disconnecting the transceiver or injecting errors)
 and measure how long recovery takes. Results (frame loss, latency, recovery time) will be recorded here.
 
-**5. Diagnostics: UDS over ISO-TP**
+**4. Diagnostics: UDS over ISO-TP**
 Add an ISO-TP transport (ISO 15765-2, using Zephyr's ISO-TP library) and a small UDS server
 supporting the following services:
 
