@@ -99,6 +99,12 @@ It is particularly useful for validating CAN identifiers, payloads, transmission
 
 ## CAN protocol
 
+The authoritative definition is [`docs/canhub.dbc`](docs/canhub.dbc), which works with standard tools
+(SavvyCAN, Vector CANdb++, `cantools`). Live decoding on the bench Pi (needs `pip install cantools`):
+```bash
+candump can0 | cantools decode docs/canhub.dbc
+```
+
 | ID | Dir | Payload |
 |----|-----|---------|
 | 0x100 | node → bus, every 500 ms | `uptime_ms` u32, `counter` u16, `can_state` u8, `led_state` u8 (little endian) |

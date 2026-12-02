@@ -1,0 +1,67 @@
+VERSION "1.0"
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: CANHUB PI
+
+BO_ 256 Heartbeat: 8 CANHUB
+ SG_ uptime_ms : 0|32@1+ (1,0) [0|4294967295] "ms" PI
+ SG_ counter : 32|16@1+ (1,0) [0|65535] "" PI
+ SG_ can_state : 48|8@1+ (1,0) [0|4] "" PI
+ SG_ led_state : 56|8@1+ (1,0) [0|1] "" PI
+
+BO_ 512 Command: 2 PI
+ SG_ op : 0|8@1+ (1,0) [0|255] "" CANHUB
+ SG_ arg0 : 8|8@1+ (1,0) [0|255] "" CANHUB
+
+BO_ 513 CommandAck: 2 CANHUB
+ SG_ ack_op : 0|8@1+ (1,0) [0|255] "" PI
+ SG_ result : 8|8@1+ (1,0) [0|255] "" PI
+
+CM_ BO_ 256 "Periodic node heartbeat, every 500 ms";
+CM_ BO_ 512 "Command to the node";
+CM_ BO_ 513 "Node reply to a command";
+CM_ SG_ 256 uptime_ms "Milliseconds since boot";
+CM_ SG_ 256 counter "Heartbeat counter, wraps at 65535";
+CM_ SG_ 256 can_state "Zephyr enum can_state";
+CM_ SG_ 512 arg0 "LED value for LED_SET, unused otherwise";
+CM_ SG_ 513 ack_op "Echo of the command op";
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 256 500;
+
+VAL_ 256 can_state 0 "ERROR_ACTIVE" 1 "ERROR_WARNING" 2 "ERROR_PASSIVE" 3 "BUS_OFF" 4 "STOPPED" ;
+VAL_ 512 op 1 "LED_SET" 2 "LED_TOGGLE" 3 "PING" ;
+VAL_ 513 ack_op 1 "LED_SET" 2 "LED_TOGGLE" 3 "PING" ;
+VAL_ 513 result 0 "OK" 255 "UNKNOWN_OP" ;
