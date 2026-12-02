@@ -26,7 +26,6 @@ static void set_led(bool on)
 static int send_frame(uint32_t id, const void *data, uint8_t len)
 {
 	struct can_frame f = { .id = id, .dlc = len };
-	
 	if (len > sizeof(f.data)) {
 		return -EINVAL;
 	}
@@ -42,16 +41,15 @@ static int send_frame(uint32_t id, const void *data, uint8_t len)
 static void state_change_cb(const struct device *dev, enum can_state state,
 			    struct can_bus_err_cnt err_cnt, void *user_data)
 {
+	ARG_UNUSED(dev);
+	ARG_UNUSED(user_data);
+
 	if (state == CAN_STATE_ERROR_ACTIVE) {
 		LOG_INF("CAN state: error-active");
 	} else {
 		LOG_WRN("CAN state=%d tx_err=%u rx_err=%u", state,
 			err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
-	}	
-	ARG_UNUSED(dev);
-	ARG_UNUSED(user_data);
-	LOG_WRN("CAN state=%d tx_err=%u rx_err=%u", state,
-		err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+	}
 }
 
 static void handle_cmd(const struct can_frame *f)
