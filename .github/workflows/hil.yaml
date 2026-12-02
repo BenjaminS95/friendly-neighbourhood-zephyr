@@ -6,8 +6,9 @@ on:
     paths-ignore:
       - '**.md'
       - 'LICENSE'
-      - 'docs/**'
+      - 'docs/pi-setup/**'
       - '*.jpg'
+      - 'docs/*.jpg'
   workflow_dispatch:
 
 concurrency:
@@ -18,7 +19,18 @@ permissions:
   contents: read
 
 jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r tools/requirements.txt
+      - run: python -m pytest -m "not hil" -v
+
   hil:
+    needs: host-tests
     runs-on: [self-hosted, linux, ARM64, hil]
     timeout-minutes: 15
     steps:
@@ -33,16 +45,18 @@ jobs:
       - name: Check CAN interface
         run: ip link show can0 | grep -q "state UP"
 
-      - name: Run tests
+      - name: Run HIL tests
         run: |
           source ~/zephyrproject/.venv/bin/activate
+          pip install -q -r tools/requirements.txt
           sleep 3                                  # let the board boot after flashing
           candump -L can0 > candump.log &
           DUMP=$!
           set +e
-          python3 tools/test_node.py | tee test_output.txt
-          RESULT=${PIPESTATUS[0]}
+          python3 -m pytest -m hil -v --junitxml=report.xml
+          RESULT=$?
           kill $DUMP
+          python3 tools/junit_summary.py report.xml >> "$GITHUB_STEP_SUMMARY" || true
           exit $RESULT
 
       - name: Upload logs
@@ -52,4 +66,4 @@ jobs:
           name: hil-logs
           path: |
             candump.log
-            test_output.txt
+            report.xml

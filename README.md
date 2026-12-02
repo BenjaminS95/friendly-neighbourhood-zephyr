@@ -173,19 +173,53 @@ cansend can0 200#0200       # toggle the LED, expect ACK 201#0200
 
 ## Tests
 ```bash
-$ python3 test_node.py
-[PASS] heartbeat present
-[PASS] heartbeat period ~500 ms (got 500)
-[PASS] counter increments
-[PASS] can_state error-active
-[PASS] LED set ack
-[PASS] heartbeat reports LED on
-[PASS] toggle ack
-[PASS] heartbeat reports LED off
-[PASS] ping ack
-[PASS] unknown op rejected (0xFF)
+$python3 -m pytest -m "not hil" -v
+================================================= test session starts ==================================================
+platform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0 -- /home/benjamin/zephyrproject/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/benjamin/canhub
+configfile: pytest.ini
+testpaths: tests
+plugins: platformdirs-4.14.7
+collected 23 items / 18 deselected / 5 selected
 
-10/10 passed
+tests/test_protocol.py::test_dbc_has_expected_messages PASSED                                                    [ 20%]
+tests/test_protocol.py::test_ids_match_header PASSED                                                             [ 40%]
+tests/test_protocol.py::test_heartbeat_layout_matches_c_struct PASSED                                            [ 60%]
+tests/test_protocol.py::test_command_ops_match_header PASSED                                                     [ 80%]
+tests/test_protocol.py::test_heartbeat_cycle_time_matches_kconfig PASSED                                         [100%]
+
+=========================================== 5 passed, 18 deselected in 0.19s ===========================================
+$ python3 -m pytest -m hil -v
+================================================= test session starts ==================================================
+platform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0 -- /home/benjamin/zephyrproject/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/benjamin/canhub
+configfile: pytest.ini
+testpaths: tests
+plugins: platformdirs-4.14.7
+collected 23 items / 5 deselected / 18 selected
+
+tests/hil/test_commands.py::test_known_ops_are_acked[1] PASSED                                                   [  5%]
+tests/hil/test_commands.py::test_known_ops_are_acked[2] PASSED                                                   [ 11%]
+tests/hil/test_commands.py::test_known_ops_are_acked[3] PASSED                                                   [ 16%]
+tests/hil/test_commands.py::test_led_set_reflected_in_heartbeat PASSED                                           [ 22%]
+tests/hil/test_commands.py::test_toggle_reflected_in_heartbeat PASSED                                            [ 27%]
+tests/hil/test_commands.py::test_unknown_op_is_rejected[0] PASSED                                                [ 33%]
+tests/hil/test_commands.py::test_unknown_op_is_rejected[4] PASSED                                                [ 38%]
+tests/hil/test_commands.py::test_unknown_op_is_rejected[119] PASSED                                              [ 44%]
+tests/hil/test_commands.py::test_unknown_op_is_rejected[255] PASSED                                              [ 50%]
+tests/hil/test_commands.py::test_short_frame_is_ignored_and_node_survives[dlc0] PASSED                           [ 55%]
+tests/hil/test_commands.py::test_short_frame_is_ignored_and_node_survives[dlc1] PASSED                           [ 61%]
+tests/hil/test_commands.py::test_extended_id_command_is_ignored PASSED                                           [ 66%]
+tests/hil/test_commands.py::test_ack_latency PASSED                                                              [ 72%]
+tests/hil/test_heartbeat.py::test_heartbeat_present PASSED                                                       [ 77%]
+tests/hil/test_heartbeat.py::test_period_by_node_clock PASSED                                                    [ 83%]
+tests/hil/test_heartbeat.py::test_counter_increments PASSED                                                      [ 88%]
+tests/hil/test_heartbeat.py::test_state_error_active PASSED                                                      [ 94%]
+tests/hil/test_heartbeat.py::test_arrival_jitter PASSED                                                          [100%]
+
+========================================== 18 passed, 5 deselected in 24.16s ===========================================
 ```
 
 ## Lessons learned
@@ -210,24 +244,20 @@ software, `can-utils`, and the runner registered with the label `hil`.
 - [x] RTT logging over a remote J-Link (Raspberry Pi gateway reachable over a VPN)
 - [x] Hardware-in-the-loop test script (`tools/test_node.py`) running against the real CAN bus
 - [x] Hardware-in-the-loop CI on a self-hosted runner
+- [x] DBC database (`docs/canhub.dbc`)
 
 ### Planned
 
-**1. DBC database (`docs/canhub.dbc`)**
-Describe the three messages (heartbeat `0x100`, command `0x200`, ACK `0x201`) in a standard DBC file
-and decode frames with `cantools` instead of hand-written `struct.unpack`. The same file then works
-in standard tools such as SavvyCAN or Vector software, and becomes the single source of truth for the protocol.
-
-**2. Bus statistics**
+**1. Bus statistics**
 Report TX/RX frame counts, error counters, bus-off recoveries and bus load in a new periodic message,
 for example on ID `0x110` (proposed). The test script checks that the counters behave sensibly.
 
-**3. Stress and fault tests**
+**2. Stress and fault tests**
 Flood the bus from the Pi and verify that no commands are lost and ACK latency stays bounded.
 Force a bus-off condition (for example by disconnecting the transceiver or injecting errors)
 and measure how long recovery takes. Results (frame loss, latency, recovery time) will be recorded here.
 
-**4. Diagnostics: UDS over ISO-TP**
+**3. Diagnostics: UDS over ISO-TP**
 Add an ISO-TP transport (ISO 15765-2, using Zephyr's ISO-TP library) and a small UDS server
 supporting the following services:
 
