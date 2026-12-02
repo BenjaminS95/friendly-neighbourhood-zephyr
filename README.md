@@ -80,7 +80,7 @@ J-Link provides the low-level hardware interface required to program and debug t
 RTT also provides a communication channel for application logs and diagnostic messages without requiring a dedicated UART console connection.
 
 ### 4. PEAK-System PCAN – CAN Bus Interface and Analyzer
-The PEAK-System PCAN interface provides the connection between the development computer and the physical CAN bus.
+The PEAK-System PCAN interface provides the connection between the development computer and the Raspberry Pi.
 It allows the developer to monitor, transmit, and analyze CAN messages exchanged between the MR-CANHUBK3 and other CAN nodes.
 The PCAN hardware connects to the Raspberry Pi through USB and appears as the SocketCAN interface can0 and interfaces with the physical CAN network through its CAN connector.
 
@@ -135,10 +135,11 @@ through the J-Link, and restarts the GDB server (RTT on port 19021).
 
 Build only, without flashing:
 ```bash
+APP="$PWD/firmware"          # run from the repo root
 source ~/zephyrproject/.venv/bin/activate
 source ~/zephyrproject/zephyr/zephyr-env.sh
 cd ~/zephyrproject
-west build -p always -b mr_canhubk3 $PWD/firmware
+west build -p always -b mr_canhubk3 "$APP"
 ```
 
 ### Log output (RTT)
@@ -157,13 +158,13 @@ sudo ip link set can0 up type can bitrate 500000
 
 ### Run the tests
 ```bash
-source ~/zephyrproject/.venv/bin/activate
-pip install python-can
-python3 tools/test_node.py
+pip install -r tools/requirements.txt
+python3 -m pytest -m "not hil" -v     # host tests: DBC vs firmware sources, no hardware needed
+python3 -m pytest -m hil -v           # on the bench Pi, board running and can0 up
 ```
-The script checks the heartbeat (`0x100`) timing and counter, then sends the LED set, toggle,
-ping and unknown-op commands (`0x200`) and verifies the ACKs (`0x201`). It exits non-zero if
-any check fails.
+The HIL tests check the heartbeat (presence, period, counter, state, arrival jitter) and the
+command path (ACKs, LED state in the heartbeat, unknown ops, short frames, extended IDs, ACK
+latency). `CAN_CHANNEL` selects another SocketCAN interface.
 
 ### Manual checks
 ```bash
@@ -173,11 +174,9 @@ cansend can0 200#0200       # toggle the LED, expect ACK 201#0200
 
 ## Tests
 ```bash
-$python3 -m pytest -m "not hil" -v
+python3 -m pytest -m "not hil" -v
 ================================================= test session starts ==================================================
-platform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0 -- /home/benjamin/zephyrproject/.venv/bin/python3
 cachedir: .pytest_cache
-rootdir: /home/benjamin/canhub
 configfile: pytest.ini
 testpaths: tests
 plugins: platformdirs-4.14.7
@@ -190,11 +189,9 @@ tests/test_protocol.py::test_command_ops_match_header PASSED                    
 tests/test_protocol.py::test_heartbeat_cycle_time_matches_kconfig PASSED                                         [100%]
 
 =========================================== 5 passed, 18 deselected in 0.19s ===========================================
-$ python3 -m pytest -m hil -v
+python3 -m pytest -m hil -v
 ================================================= test session starts ==================================================
-platform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0 -- /home/benjamin/zephyrproject/.venv/bin/python3
 cachedir: .pytest_cache
-rootdir: /home/benjamin/canhub
 configfile: pytest.ini
 testpaths: tests
 plugins: platformdirs-4.14.7
@@ -230,9 +227,11 @@ tests/hil/test_heartbeat.py::test_arrival_jitter PASSED                         
 - A VPN tunnel with a low MTU can hang SSH during key exchange while small pings still work.
 
 ## Continuous integration
-Every push to `main` runs on a self-hosted GitHub Actions runner on the bench Pi: it builds the
-firmware, flashes the board, runs `tools/test_node.py` against the real CAN bus, and uploads the
-`candump` trace as an artifact. Documentation-only changes skip the run.
+Every push to `main` runs two jobs. `host-tests` (GitHub-hosted) checks that the DBC, `protocol.h`
+and `Kconfig` agree. `hil` (self-hosted runner on the bench Pi) builds the firmware, flashes the
+board, runs the pytest HIL suite against the real CAN bus, and publishes a results and
+measurements table on the run's summary page, with the `candump` trace and JUnit report as
+artifacts. Documentation-only changes skip the run.
 
 Runner prerequisites: Zephyr 3.7.0 workspace in `~/zephyrproject`, SDK 0.16.8, SEGGER J-Link
 software, `can-utils`, and the runner registered with the label `hil`.
@@ -242,7 +241,7 @@ software, `can-utils`, and the runner registered with the label `hil`.
 ### Done
 - [x] Zephyr CAN node on MR-CANHUBK3 (S32K344): periodic heartbeat, command/ACK handling, bus-state reporting
 - [x] RTT logging over a remote J-Link (Raspberry Pi gateway reachable over a VPN)
-- [x] Hardware-in-the-loop test script (`tools/test_node.py`) running against the real CAN bus
+- [x] pytest suite: 5 host tests and 18 hardware-in-the-loop tests (heartbeat, commands, robustness, latency, jitter)
 - [x] Hardware-in-the-loop CI on a self-hosted runner
 - [x] DBC database (`docs/canhub.dbc`)
 
@@ -250,7 +249,7 @@ software, `can-utils`, and the runner registered with the label `hil`.
 
 **1. Bus statistics**
 Report TX/RX frame counts, error counters, bus-off recoveries and bus load in a new periodic message,
-for example on ID `0x110` (proposed). The test script checks that the counters behave sensibly.
+for example on ID `0x110` (proposed). The tests checks that the counters behave sensibly.
 
 **2. Stress and fault tests**
 Flood the bus from the Pi and verify that no commands are lost and ACK latency stays bounded.
