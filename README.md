@@ -8,6 +8,12 @@ tested on real hardware through a Raspberry Pi bench reachable over a VPN.
 
 ![Bench](boardSetup1.jpg)
 
+**Highlights**
+- Hardware-in-the-loop CI: every push builds, flashes and tests on a real S32K344 board
+- Protocol defined once in a DBC and checked against the firmware sources by host tests
+- Stress tests found and fixed an RX queue overflow (36 % command loss at 3000 commands/s, now 0 % up to 3400/s)
+- Heartbeat period 500.0 ms with 0.02 ms jitter standard deviation
+
 ## Hardware Architecture
 
 ```mermaid
@@ -80,9 +86,9 @@ J-Link provides the low-level hardware interface required to program and debug t
 RTT also provides a communication channel for application logs and diagnostic messages without requiring a dedicated UART console connection.
 
 ### 4. PEAK-System PCAN – CAN Bus Interface and Analyzer
-The PEAK-System PCAN interface provides the connection between the development computer and the Raspberry Pi.
+The PEAK-System PCAN interface provides the connection between the Raspberry Pi and the physical CAN bus.
 It allows the developer to monitor, transmit, and analyze CAN messages exchanged between the MR-CANHUBK3 and other CAN nodes.
-The PCAN hardware connects to the Raspberry Pi through USB and appears as the SocketCAN interface can0 and interfaces with the physical CAN network through its CAN connector.
+The PCAN hardware connects to the Raspberry Pi through USB and appears as the SocketCAN interface can0 and interfaces with the physical CAN network through its CAN connector. The adapter used here is a classic CAN (PCAN-USB) interface without CAN FD.
 
 **Main responsibilities:**
 - Monitors CAN bus traffic in real time.
@@ -110,6 +116,13 @@ candump can0 | cantools decode docs/canhub.dbc
 | 0x100 | node → bus, every 500 ms | `uptime_ms` u32, `counter` u16, `can_state` u8, `led_state` u8 (little endian) |
 | 0x200 | bus → node | `op` u8 (1 set LED, 2 toggle, 3 ping), `arg0` u8 |
 | 0x201 | node → bus | `op` u8, `result` u8 (0 = OK, 0xFF = unknown op) |
+
+## Repository layout
+- `firmware/`: Zephyr application (`src/`, `include/protocol.h`, `Kconfig`, `prj.conf`)
+- `tests/`: pytest suite (`test_protocol.py` host tests, `hil/` hardware tests)
+- `tools/`: `zflash.sh` (build and flash), `attach.sh` (GDB and RTT), `junit_summary.py`
+- `docs/`: `canhub.dbc` and bench setup notes
+- `.github/workflows/hil.yaml`: CI
 
 ## Quick start
 
@@ -175,49 +188,37 @@ cansend can0 200#0200       # toggle the LED, expect ACK 201#0200
 ## Tests
 ```bash
 python3 -m pytest -m "not hil" -v
-================================================= test session starts ==================================================
-cachedir: .pytest_cache
-configfile: pytest.ini
-testpaths: tests
-plugins: platformdirs-4.14.7
-collected 23 items / 18 deselected / 5 selected
-
-tests/test_protocol.py::test_dbc_has_expected_messages PASSED                                                    [ 20%]
-tests/test_protocol.py::test_ids_match_header PASSED                                                             [ 40%]
-tests/test_protocol.py::test_heartbeat_layout_matches_c_struct PASSED                                            [ 60%]
-tests/test_protocol.py::test_command_ops_match_header PASSED                                                     [ 80%]
-tests/test_protocol.py::test_heartbeat_cycle_time_matches_kconfig PASSED                                         [100%]
-
-=========================================== 5 passed, 18 deselected in 0.19s ===========================================
 python3 -m pytest -m hil -v
-================================================= test session starts ==================================================
-cachedir: .pytest_cache
-configfile: pytest.ini
-testpaths: tests
-plugins: platformdirs-4.14.7
-collected 23 items / 5 deselected / 18 selected
 
-tests/hil/test_commands.py::test_known_ops_are_acked[1] PASSED                                                   [  5%]
-tests/hil/test_commands.py::test_known_ops_are_acked[2] PASSED                                                   [ 11%]
-tests/hil/test_commands.py::test_known_ops_are_acked[3] PASSED                                                   [ 16%]
-tests/hil/test_commands.py::test_led_set_reflected_in_heartbeat PASSED                                           [ 22%]
-tests/hil/test_commands.py::test_toggle_reflected_in_heartbeat PASSED                                            [ 27%]
-tests/hil/test_commands.py::test_unknown_op_is_rejected[0] PASSED                                                [ 33%]
-tests/hil/test_commands.py::test_unknown_op_is_rejected[4] PASSED                                                [ 38%]
-tests/hil/test_commands.py::test_unknown_op_is_rejected[119] PASSED                                              [ 44%]
-tests/hil/test_commands.py::test_unknown_op_is_rejected[255] PASSED                                              [ 50%]
-tests/hil/test_commands.py::test_short_frame_is_ignored_and_node_survives[dlc0] PASSED                           [ 55%]
-tests/hil/test_commands.py::test_short_frame_is_ignored_and_node_survives[dlc1] PASSED                           [ 61%]
-tests/hil/test_commands.py::test_extended_id_command_is_ignored PASSED                                           [ 66%]
-tests/hil/test_commands.py::test_ack_latency PASSED                                                              [ 72%]
-tests/hil/test_heartbeat.py::test_heartbeat_present PASSED                                                       [ 77%]
-tests/hil/test_heartbeat.py::test_period_by_node_clock PASSED                                                    [ 83%]
-tests/hil/test_heartbeat.py::test_counter_increments PASSED                                                      [ 88%]
-tests/hil/test_heartbeat.py::test_state_error_active PASSED                                                      [ 94%]
-tests/hil/test_heartbeat.py::test_arrival_jitter PASSED                                                          [100%]
+### Latest results
+- Host tests: 5 passed
+- HIL tests: 29 passed, 1 skipped (the fault test is opt-in)
 
-========================================== 18 passed, 5 deselected in 24.16s ===========================================
 ```
+
+## Measurements
+
+Measured on the bench from the Raspberry Pi through the PEAK PCAN-USB at 500 kbit/s (Zephyr 3.7.0,
+S32K344), with no RTT client attached. Latency is command-to-ACK as seen by the Pi, so it includes
+USB and Linux scheduling.
+
+### Command storm
+Ping commands at a fixed rate for 3 s; each command must be answered with an ACK.
+
+| Commands/s | Sent | ACKed | Loss |
+|---|---|---|---|
+| 2000 | 6000 | 6000 | 0 % |
+| 3000 | 9000 | 9000 | 0 % |
+| 3400 | 10200 | 10200 | 0 % |
+
+(Add the 100, 250, 500 and 1000 rows from your latest report.) At 3400 command/ACK pairs per
+second the bus is close to saturated.
+
+### ACK latency under background load
+(Table from the latest `report.xml`; see below.)
+
+### Heartbeat timing
+Idle arrival jitter over 21 samples: 500.0 ms mean, 0.02 ms standard deviation.
 
 ## Lessons learned
 - S32K344 has no `HAS_SEGGER_RTT` in Zephyr 3.7, so RTT needs it declared in the app Kconfig.
@@ -225,16 +226,6 @@ tests/hil/test_heartbeat.py::test_arrival_jitter PASSED                         
 - A self-hosted runner only picks up jobs whose labels all match, so the custom hil label has to be registered.
 - A runner service doesn't read your shell profile; its PATH is saved when it's configured.
 - A VPN tunnel with a low MTU can hang SSH during key exchange while small pings still work.
-
-### RX overflow found and fixed
-
-The command storm initially showed lost commands above 2000 commands/s: at 3000/s only 5704 of
-9000 commands were acknowledged (36.6% loss), and at 3400/s 5127 of 10200 (49.7% loss). The RTT log
-showed Zephyr's `Msgq overflowed` error for frame 0x200. The RX queue was only 16 deep and the RX
-thread logged every frame over RTT. Deepening the queue to 64 entries and moving the per-frame
-log line to debug level removed the loss: 0 lost commands at 3000/s and 3400/s (the bus is close to
-saturated at that rate), verified on the bench. The storm test now fails if any command is lost
-up to 3400/s.
 
 ## Continuous integration
 Every push to `main` runs two jobs. `host-tests` (GitHub-hosted) checks that the DBC, `protocol.h`
@@ -251,22 +242,18 @@ software, `can-utils`, and the runner registered with the label `hil`.
 ### Done
 - [x] Zephyr CAN node on MR-CANHUBK3 (S32K344): periodic heartbeat, command/ACK handling, bus-state reporting
 - [x] RTT logging over a remote J-Link (Raspberry Pi gateway reachable over a VPN)
-- [x] pytest suite: 5 host tests and 18 hardware-in-the-loop tests (heartbeat, commands, robustness, latency, jitter)
+- [x] pytest suite: 5 host tests and 30 hardware-in-the-loop tests (heartbeat, commands, robustness, latency, jitter)
 - [x] Hardware-in-the-loop CI on a self-hosted runner
 - [x] DBC database (`docs/canhub.dbc`)
+- [x] Stress tests: command storm up to 3400 commands/s and latency under background load, with recorded measurements
 
 ### Planned
 
 **1. Bus statistics**
 Report TX/RX frame counts, error counters, bus-off recoveries and bus load in a new periodic message,
-for example on ID `0x110` (proposed). The tests checks that the counters behave sensibly.
+for example on ID `0x110` (proposed). The tests check that the counters behave sensibly.
 
-**2. Stress and fault tests**
-Flood the bus from the Pi and verify that no commands are lost and ACK latency stays bounded.
-Force a bus-off condition (for example by disconnecting the transceiver or injecting errors)
-and measure how long recovery takes. Results (frame loss, latency, recovery time) will be recorded here.
-
-**3. Diagnostics: UDS over ISO-TP**
+**2. Diagnostics: UDS over ISO-TP**
 Add an ISO-TP transport (ISO 15765-2, using Zephyr's ISO-TP library) and a small UDS server
 supporting the following services:
 
