@@ -226,6 +226,16 @@ tests/hil/test_heartbeat.py::test_arrival_jitter PASSED                         
 - A runner service doesn't read your shell profile; its PATH is saved when it's configured.
 - A VPN tunnel with a low MTU can hang SSH during key exchange while small pings still work.
 
+### RX overflow found and fixed
+
+The command storm initially showed lost commands above 2000 commands/s: at 3000/s only 5704 of
+9000 commands were acknowledged (36.6% loss), and at 3400/s 5127 of 10200 (49.7% loss). The RTT log
+showed Zephyr's `Msgq overflowed` error for frame 0x200. The RX queue was only 16 deep and the RX
+thread logged every frame over RTT. Deepening the queue to 64 entries and moving the per-frame
+log line to debug level removed the loss: 0 lost commands at 3000/s and 3400/s (the bus is close to
+saturated at that rate), verified on the bench. The storm test now fails if any command is lost
+up to 3400/s.
+
 ## Continuous integration
 Every push to `main` runs two jobs. `host-tests` (GitHub-hosted) checks that the DBC, `protocol.h`
 and `Kconfig` agree. `hil` (self-hosted runner on the bench Pi) builds the firmware, flashes the
