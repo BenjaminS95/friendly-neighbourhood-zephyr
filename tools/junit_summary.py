@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Print a Markdown summary of a pytest JUnit XML report."""
+"""Print a Markdown summary of a pytest JUnit XML report.
+
+usage: junit_summary.py report.xml [--measurements-only]
+"""
 import sys
 import xml.etree.ElementTree as ET
 
-root = ET.parse(sys.argv[1]).getroot()
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+measurements_only = "--measurements-only" in sys.argv
+
+root = ET.parse(args[0]).getroot()
 rows, props = [], []
 for case in root.iter("testcase"):
     name = case.get("name")
@@ -17,13 +23,16 @@ for case in root.iter("testcase"):
     for p in case.iter("property"):
         props.append((name, p.get("name"), p.get("value")))
 
-passed = sum(1 for _, s, _ in rows if s == "PASS")
-print(f"### HIL test results: {passed}/{len(rows)} passed\n")
-print("| Test | Result | Time (s) |\n|---|---|---|")
-for n, s, t in rows:
-    print(f"| {n} | {s} | {t:.2f} |")
+if not measurements_only:
+    passed = sum(1 for _, s, _ in rows if s == "PASS")
+    print(f"### HIL test results: {passed}/{len(rows)} passed\n")
+    print("| Test | Result | Time (s) |\n|---|---|---|")
+    for n, s, t in rows:
+        print(f"| {n} | {s} | {t:.2f} |")
+    print()
+
 if props:
-    print("\n### Measurements\n")
+    print("### Measurements\n")
     print("| Test | Metric | Value |\n|---|---|---|")
     for n, k, v in props:
         print(f"| {n} | {k} | {v} |")

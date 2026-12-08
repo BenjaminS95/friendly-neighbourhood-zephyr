@@ -105,3 +105,21 @@ def bus():
 @pytest.fixture(scope="session")
 def node(bus, db):
     return Node(bus, db)
+
+    
+@pytest.fixture
+def filtered_node(db):
+    """Node on its own socket that only receives heartbeats and ACKs.
+
+    Keeps a flood of unrelated traffic out of the Python process.
+    """
+    ids = [db.get_message_by_name(n).frame_id for n in ("Heartbeat", "CommandAck")]
+    filters = [{"can_id": i, "can_mask": 0x7FF, "extended": False} for i in ids]
+    b = can.Bus(channel=CHANNEL, interface="socketcan", can_filters=filters)
+    yield Node(b, db)
+    b.shutdown()
+
+
+@pytest.fixture
+def node_factory(db):
+    return lambda bus: Node(bus, db)

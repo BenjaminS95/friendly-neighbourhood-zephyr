@@ -12,7 +12,7 @@ LOG_MODULE_REGISTER(app, LOG_LEVEL_INF);
 static const struct device *const can_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
-CAN_MSGQ_DEFINE(rx_msgq, 16);
+CAN_MSGQ_DEFINE(rx_msgq, 64);
 
 static uint16_t hb_counter;
 static bool led_on;
@@ -99,8 +99,7 @@ static void rx_thread_fn(void *a, void *b, void *c)
 
 	while (1) {
 		k_msgq_get(&rx_msgq, &f, K_FOREVER);
-		LOG_INF("RX id=0x%03x dlc=%u", f.id, f.dlc);
-		LOG_HEXDUMP_INF(f.data, f.dlc, "data");
+		LOG_DBG("RX id=0x%03x dlc=%u", f.id, f.dlc);
 		handle_cmd(&f);
 	}
 }
