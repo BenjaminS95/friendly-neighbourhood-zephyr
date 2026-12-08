@@ -220,6 +220,20 @@ second the bus is close to saturated.
 ### Heartbeat timing
 Idle arrival jitter over 21 samples: 500.0 ms mean, 0.02 ms standard deviation.
 
+### Fault injection: bitrate mismatch (opt-in test)
+
+With the Pi switched to 250 kbit/s against the node's 500 kbit/s for 10 s, the node went
+error-passive (never bus-off) and kept sending heartbeats and acknowledging commands. Restoring the
+bitrate was not enough: after 30 s with the Pi only listening, the node was still error-passive.
+After the first 10 valid commands it moved to error-warning, and it returned to error-active
+between 31 and 40 valid received frames (about 2 s at the test's rate). This is consistent with the
+CAN error-counter rules: once the receive error counter is above 127, a successful reception sets
+it to a value just under 128 and each further valid frame lowers it by one, and error-active
+needs it below 96. The test is opt-in because it briefly takes `can0` down
+(`CANHUB_FAULT_TESTS=1`, needs passwordless sudo for `ip link set can0 ...`).
+
+Not covered: a true bus-off condition.
+
 ## Lessons learned
 - S32K344 has no `HAS_SEGGER_RTT` in Zephyr 3.7, so RTT needs it declared in the app Kconfig.
 - The J-Link RTT server accepts one client at a time.
@@ -242,18 +256,23 @@ software, `can-utils`, and the runner registered with the label `hil`.
 ### Done
 - [x] Zephyr CAN node on MR-CANHUBK3 (S32K344): periodic heartbeat, command/ACK handling, bus-state reporting
 - [x] RTT logging over a remote J-Link (Raspberry Pi gateway reachable over a VPN)
-- [x] pytest suite: 5 host tests and 30 hardware-in-the-loop tests (heartbeat, commands, robustness, latency, jitter)
+- [x] DBC database (`docs/canhub.dbc`), checked against the firmware sources by host tests
+- [x] pytest suite: 5 host tests and 30 hardware-in-the-loop tests (heartbeat, commands, robustness, latency, jitter, stress; the fault test is opt-in)
 - [x] Hardware-in-the-loop CI on a self-hosted runner
-- [x] DBC database (`docs/canhub.dbc`)
-- [x] Stress tests: command storm up to 3400 commands/s and latency under background load, with recorded measurements
+- [x] Stress tests: command storm up to 3400 commands/s and latency under background load, with recorded measurements (found and fixed an RX queue overflow)
+- [x] Fault injection: recovery after a bitrate mismatch (opt-in test)
 
 ### Planned
 
 **1. Bus statistics**
-Report TX/RX frame counts, error counters, bus-off recoveries and bus load in a new periodic message,
-for example on ID `0x110` (proposed). The tests check that the counters behave sensibly.
+Report TX/RX error counters, an RX-drop counter and the bus state in a new periodic message (ID `0x110`,
+proposed). Tests check that the counters behave sensibly, and the fault test uses them to show the
+receive error counter falling as valid frames arrive. Bus load is measured on the Pi side, not in the node.
 
-**2. Diagnostics: UDS over ISO-TP**
+**2. Bus-off recovery test**
+Force a real bus-off (the bitrate mismatch only reached error-passive) and measure the recovery time.
+
+**3. Diagnostics: UDS over ISO-TP**
 Add an ISO-TP transport (ISO 15765-2, using Zephyr's ISO-TP library) and a small UDS server
 supporting the following services:
 
@@ -270,7 +289,6 @@ Tested from the Pi with `udsoncan` or the `can-utils` ISO-TP tools.
 - Telemetry dashboard on the Pi, reachable over the VPN
 - CAN FD, which needs hardware beyond the classic PCAN-USB (for example two board channels wired together)
 - CAN bootloader / firmware update
-
 
 ## License
 MIT
